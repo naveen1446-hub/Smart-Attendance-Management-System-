@@ -1,0 +1,184 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cloud Student Attendance System</title>
+<style>
+:root{--b:#1d4ed8;--bl:#eff6ff;--ok:#16a34a;--no:#dc2626;--t:#1e293b;--m:#64748b;--l:#e2e8f0}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;color:var(--t);background:#f8fafc}
+button,input,select{font:inherit}input,select{width:100%;padding:8px 10px;border:1px solid var(--l);border-radius:6px;background:#fff}
+label{display:block;font-size:13px;color:var(--m);margin:8px 0 3px}
+.btn{background:var(--b);color:#fff;border:0;padding:8px 14px;border-radius:6px;cursor:pointer}.btn.g{background:#fff;color:var(--b);border:1px solid var(--b)}.btn.r{background:var(--no)}.btn.s{padding:4px 9px;font-size:13px}
+.side{position:fixed;left:0;top:0;bottom:0;width:210px;background:var(--b);color:#fff;padding:16px 0;transition:.2s;z-index:5}
+.side h2{font-size:16px;margin:0 16px 16px}.side a{display:block;padding:10px 16px;color:#dbeafe;cursor:pointer}.side a.on,.side a:hover{background:#1e40af;color:#fff}
+.top{margin-left:210px;background:#fff;border-bottom:1px solid var(--l);padding:10px 20px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+main{margin-left:210px;padding:20px}.menu{display:none;background:none;border:0;font-size:22px;color:var(--b)}
+.card{background:#fff;border:1px solid var(--l);border-radius:10px;padding:16px;margin-bottom:16px;overflow-x:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}.stat{background:#fff;border:1px solid var(--l);border-left:4px solid var(--b);border-radius:10px;padding:12px}.stat b{font-size:24px;display:block}.stat span{color:var(--m);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px;text-align:left;border-bottom:1px solid var(--l);white-space:nowrap}th{background:var(--bl);color:var(--b)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>div{flex:1;min-width:140px}.row>.btn{flex:none}
+.tag{padding:2px 9px;border-radius:99px;font-size:12px;color:#fff}.Present{background:var(--ok)}.Absent{background:var(--no)}
+.donut{width:120px;height:120px;border-radius:50%;display:grid;place-items:center}.donut span{background:#fff;width:84px;height:84px;border-radius:50%;display:grid;place-items:center;font-weight:700}
+.bar{background:var(--l);border-radius:99px;height:14px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.login{max-width:380px;margin:6vh auto;padding:0 12px}.err{color:var(--no);font-size:13px;min-height:16px}
+.mb{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:9;padding:12px}.m{background:#fff;border-radius:10px;padding:18px;width:100%;max-width:400px;max-height:90vh;overflow:auto}
+.arch{display:flex;flex-direction:column;align-items:center;gap:4px}.arch div{background:var(--bl);border:1px solid var(--b);border-radius:8px;padding:8px 20px;min-width:240px;text-align:center}
+.rd{display:inline;margin-right:12px;color:var(--t);font-size:14px}.rd input{width:auto}pre{background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;overflow:auto;font-size:12px}
+#toast{position:fixed;bottom:16px;right:16px;background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:99}
+@media(max-width:800px){.side{left:-220px}.side.open{left:0}.top,main{margin-left:0}.menu{display:block}}
+</style></head><body><div id="app"></div><div id="modal"></div><div id="toast"></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script>
+/* ====== CLOUD CONFIGURATION: paste your Firebase web-app config here ====== */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAIlB1LtsT6Qg7U0VJHp9D6sWBtbyrm-AI",
+  authDomain: "attendanceapp-d54f1.firebaseapp.com",
+  projectId: "attendanceapp-d54f1",
+  storageBucket: "attendanceapp-d54f1.firebasestorage.app",
+  messagingSenderId: "627417061554",
+  appId: "1:627417061554:web:7bfbc952e1e70ecbef91ab",
+  measurementId: "G-Z2MKQJCSLV"
+};
+/* While apiKey is "YOUR_API_KEY" the app runs in DEMO MODE (browser storage). */
+const FB=FIREBASE_CONFIG.apiKey!=="YOUR_API_KEY"&&typeof firebase!=="undefined";
+let auth,fdb;if(FB){firebase.initializeApp(FIREBASE_CONFIG);auth=firebase.auth();fdb=firebase.firestore();}
+const COLS=['users','students','teachers','classes','attendance'];
+let U=null,D={},page='dash',P={};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>new Date().toISOString().slice(0,10);
+const toast=m=>{const t=$('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',2500)};
+/* ---- data layer: Firestore when configured, localStorage otherwise ---- */
+const store={
+ async load(){for(const c of COLS){if(FB&&c==='users'&&U?.role!=='admin'){D.users=[];continue}
+  if(FB){const s=await fdb.collection(c).get();D[c]=s.docs.map(d=>({...d.data(),_id:d.id}))}
+  else D[c]=Object.values(JSON.parse(localStorage['att_'+c]||'{}'))}},
+ async put(c,id,o){o._id=id;if(FB){const x={...o};delete x._id;await fdb.collection(c).doc(id).set(x)}
+  else{const m=JSON.parse(localStorage['att_'+c]||'{}');m[id]=o;localStorage['att_'+c]=JSON.stringify(m)}},
+ async del(c,id){if(FB)await fdb.collection(c).doc(id).delete();else{const m=JSON.parse(localStorage['att_'+c]||'{}');delete m[id];localStorage['att_'+c]=JSON.stringify(m)}}};
+async function seed(withUsers){
+ const T=[['T001','Dr. Ramesh Kumar','ramesh@college.edu','Mathematics','C1'],['T002','Prof. Lakshmi Nair','lakshmi@college.edu','Cloud Computing','C2']];
+ const C=[['C1','CSE-A','T001'],['C2','CSE-B','T002'],['C3','CSE-C','T002']];
+ const N=['Rahul','Anjali','Naveen','Priya','Karthik','Sneha','Arjun','Divya','Vikram','Meera','Rohan','Kavya','Aditya','Nisha','Suresh'];
+ for(const t of T)await store.put('teachers',t[0],{teacherId:t[0],name:t[1],email:t[2],subject:t[3],classId:t[4]});
+ for(const c of C)await store.put('classes',c[0],{classId:c[0],className:c[1],teacherId:c[2]});
+ const S=N.map((n,i)=>({studentId:'S'+String(i+1).padStart(3,'0'),name:n,email:n.toLowerCase()+'@student.edu',phone:'98765'+String(43210+i),classId:C[Math.floor(i/5)][0]}));
+ for(const s of S)await store.put('students',s.studentId,s);
+ let dates=[],d=new Date();while(dates.length<8){d.setDate(d.getDate()-1);if(d.getDay()%6)dates.push(d.toISOString().slice(0,10))}
+ dates.push(today());
+ for(const [di,dt] of dates.entries())for(const [i,s] of S.entries()){if(dt===today()&&s.classId!=='C1')continue;
+  const id=`${s.classId}_${s.studentId}_${dt}`;await store.put('attendance',id,{attendanceId:id,studentId:s.studentId,classId:s.classId,date:dt,status:(i*7+di*3)%5===0?'Absent':'Present',markedBy:s.classId==='C1'?T[0][1]:T[1][1]})}
+ if(withUsers){await store.put('users','admin@college.edu',{name:'Admin',email:'admin@college.edu',role:'admin',pw:'admin123'});
+  await store.put('users','ramesh@college.edu',{name:T[0][1],email:'ramesh@college.edu',role:'teacher',teacherId:'T001',pw:'teacher123'});
+  await store.put('users','lakshmi@college.edu',{name:T[1][1],email:'lakshmi@college.edu',role:'teacher',teacherId:'T002',pw:'teacher123'})}}
+/* ---- helpers ---- */
+const cn=id=>(D.classes.find(c=>c._id===id)||{}).className||'-',tn=id=>(D.teachers.find(t=>t._id===id)||{}).name||'-';
+const myCls=()=>U.role==='admin'?D.classes:D.classes.filter(c=>c.teacherId===U.teacherId);
+const ids=()=>myCls().map(c=>c._id);
+const myStu=()=>D.students.filter(s=>ids().includes(s.classId)).sort((a,b)=>a.studentId.localeCompare(b.studentId));
+const myAtt=()=>D.attendance.filter(a=>ids().includes(a.classId));
+const pct=(p,t)=>t?Math.round(p*1000/t)/10:0;
+const donut=(p,t)=>`<div class=donut style="background:conic-gradient(${t?`var(--ok) 0 ${pct(p,t)}%,var(--no) 0`:'#cbd5e1 0 100%'})"><span>${pct(p,t)}%</span></div>`;
+const tag=s=>`<span class="tag ${s}">${s}</span>`;
+const opts=(arr,sel)=>arr.map(o=>`<option value="${esc(o[0])}" ${o[0]===sel?'selected':''}>${esc(o[1])}</option>`).join('');
+function form(title,fields,v,save){
+ const edit=!!v._id;
+ $('modal').innerHTML=`<div class=mb><div class=m><h3>${title}</h3>${fields.map(f=>`<label>${f[1]}</label>`+(f[2]==='select'?`<select id="f_${f[0]}">${opts(f[3],v[f[0]])}</select>`:`<input id="f_${f[0]}" value="${esc(v[f[0]])}" ${f[4]&&edit?'readonly':''}>`)).join('')}<p class=err id=ferr></p><div class=row><button class=btn onclick="_save()">Save</button><button class="btn g" onclick="$('modal').innerHTML=''">Cancel</button></div></div></div>`;
+ window._save=async()=>{const o={};for(const f of fields){o[f[0]]=$('f_'+f[0]).value.trim();
+   if(!o[f[0]]&&f[2]!=='select')return $('ferr').textContent=f[1]+' is required';
+   if(f[0]==='email'&&!/^\S+@\S+\.\S+$/.test(o.email))return $('ferr').textContent='Enter a valid email';
+   if(f[0]==='phone'&&!/^\d{10}$/.test(o.phone))return $('ferr').textContent='Phone must be 10 digits'}
+  try{const er=await save(o);if(er)return $('ferr').textContent=er;$('modal').innerHTML='';await store.load();render()}catch(e){$('ferr').textContent=e.message}}}
+const clsOpts=()=>D.classes.map(c=>[c._id,c.className]),tchOpts=()=>[['','- None -'],...D.teachers.map(t=>[t._id,t.name])];
+/* ---- pages ---- */
+function pDash(){
+ const cs=myCls(),st=myStu(),at=myAtt(),td=at.filter(a=>a.date===today()),pr=td.filter(a=>a.status==='Present').length,all=at.filter(a=>a.status==='Present').length;
+ const rows=cs.map(c=>{const a=at.filter(x=>x.classId===c._id),p=a.filter(x=>x.status==='Present').length;return `<tr><td>${esc(c.className)}</td><td style="width:60%"><div class=bar><i style="width:${pct(p,a.length)}%"></i></div></td><td>${pct(p,a.length)}%</td></tr>`}).join('');
+ return `<div class=grid>${[['Total Students',st.length],['Total Teachers',U.role==='admin'?D.teachers.length:1],['Total Classes',cs.length],["Today's Attendance",td.length],['Present Today',pr],['Absent Today',td.length-pr],['Today %',pct(pr,td.length)+'%']].map(x=>`<div class=stat><b>${x[1]}</b><span>${x[0]}</span></div>`).join('')}</div>
+ <div class=row><div class=card><h3>Today's Attendance</h3>${donut(pr,td.length)}<p style="font-size:13px;color:var(--m)">${td.length?'Green = Present, Red = Absent':'No attendance marked today'}</p></div>
+ <div class=card><h3>Overall Attendance</h3>${donut(all,at.length)}</div></div>
+ <div class=card><h3>Attendance % by Class</h3><table>${rows||'<tr><td>No classes</td></tr>'}</table></div>`}
+function pStu(){
+ const adm=U.role==='admin',q=(P.q||'').toLowerCase(),f=P.cf||'';
+ const L=myStu().filter(s=>(!f||s.classId===f)&&(s.name+s.studentId+s.email).toLowerCase().includes(q));
+ return `<div class=card><div class=row><div><label>Search</label><input placeholder="Name, ID or email" value="${esc(P.q)}" oninput="P.q=this.value;render(1)" id=sq></div><div><label>Class</label><select onchange="P.cf=this.value;render()"><option value="">All</option>${opts(myCls().map(c=>[c._id,c.className]),f)}</select></div>${adm?'<button class=btn onclick="stuForm()">+ Add Student</button>':''}</div></div>
+ <div class=card><table><tr><th>ID</th><th>Name</th><th>Email</th><th>Class</th><th>Phone</th><th>Actions</th></tr>${L.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td>${esc(s.email)}</td><td>${esc(cn(s.classId))}</td><td>${esc(s.phone)}</td><td><button class="btn g s" onclick="P.sv='${esc(s._id)}';nav('sv')">View</button> ${adm?`<button class="btn s" onclick="stuForm('${esc(s._id)}')">Edit</button> <button class="btn r s" onclick="stuDel('${esc(s._id)}')">Delete</button>`:''}</td></tr>`).join('')||'<tr><td colspan=6>No students found</td></tr>'}</table></div>`}
+function stuForm(id){const v=D.students.find(s=>s._id===id)||{classId:D.classes[0]?._id};
+ if(!D.classes.length)return toast('Create a class first');
+ form(id?'Edit Student':'Add Student',[['studentId','Student ID','text',0,1],['name','Name'],['email','Email'],['phone','Phone (10 digits)'],['classId','Class','select',clsOpts()]],v,async o=>{
+  if(!id&&D.students.some(s=>s._id===o.studentId))return 'Student ID already exists';await store.put('students',o.studentId,o)})}
+async function stuDel(id){if(!confirm('Delete this student and their attendance?'))return;
+ await store.del('students',id);for(const a of D.attendance.filter(a=>a.studentId===id))await store.del('attendance',a._id);await store.load();render()}
+function pTch(){return `<div class=card><button class=btn onclick="tchForm()">+ Add Teacher</button> <small style="color:var(--m)">${FB?'Also create the teacher in Firebase Authentication and a users/{uid} document.':'Demo login for new teachers: password teacher123'}</small></div><div class=card><table><tr><th>ID</th><th>Name</th><th>Email</th><th>Subject</th><th>Class</th><th>Actions</th></tr>${D.teachers.map(t=>`<tr><td>${esc(t.teacherId)}</td><td>${esc(t.name)}</td><td>${esc(t.email)}</td><td>${esc(t.subject)}</td><td>${esc(cn(t.classId))}</td><td><button class="btn s" onclick="tchForm('${esc(t._id)}')">Edit</button> <button class="btn r s" onclick="tchDel('${esc(t._id)}')">Delete</button></td></tr>`).join('')||'<tr><td colspan=6>No teachers</td></tr>'}</table></div>`}
+function tchForm(id){const v=D.teachers.find(t=>t._id===id)||{classId:D.classes[0]?._id};
+ form(id?'Edit Teacher':'Add Teacher',[['teacherId','Teacher ID','text',0,1],['name','Name'],['email','Email'],['subject','Subject'],['classId','Assigned Class','select',clsOpts()]],v,async o=>{
+  if(!id&&D.teachers.some(t=>t._id===o.teacherId))return 'Teacher ID already exists';
+  await store.put('teachers',o.teacherId,o);
+  if(o.classId){const c=D.classes.find(c=>c._id===o.classId);if(c)await store.put('classes',c._id,{...c,teacherId:o.teacherId})}
+  if(!FB)await store.put('users',o.email,{name:o.name,email:o.email,role:'teacher',teacherId:o.teacherId,pw:(D.users.find(u=>u.email===o.email)||{}).pw||'teacher123'})})}
+async function tchDel(id){if(!confirm('Delete this teacher?'))return;const t=D.teachers.find(t=>t._id===id);
+ await store.del('teachers',id);if(!FB&&t)await store.del('users',t.email);
+ for(const c of D.classes.filter(c=>c.teacherId===id))await store.put('classes',c._id,{...c,teacherId:''});await store.load();render()}
+function pCls(){const adm=U.role==='admin';return `${adm?'<div class=card><button class=btn onclick="clsForm()">+ Create Class</button></div>':''}<div class=card><table><tr><th>ID</th><th>Class</th><th>Teacher</th><th>Students</th>${adm?'<th>Actions</th>':''}</tr>${myCls().map(c=>`<tr><td>${esc(c.classId)}</td><td>${esc(c.className)}</td><td>${esc(tn(c.teacherId))}</td><td>${D.students.filter(s=>s.classId===c._id).length}</td>${adm?`<td><button class="btn s" onclick="clsForm('${esc(c._id)}')">Edit</button> <button class="btn r s" onclick="clsDel('${esc(c._id)}')">Delete</button></td>`:''}</tr>`).join('')||'<tr><td colspan=5>No classes assigned</td></tr>'}</table></div>`}
+function clsForm(id){const v=D.classes.find(c=>c._id===id)||{teacherId:''};
+ form(id?'Edit Class':'Create Class',[['classId','Class ID','text',0,1],['className','Class Name'],['teacherId','Teacher','select',tchOpts()]],v,async o=>{
+  if(!id&&D.classes.some(c=>c._id===o.classId))return 'Class ID already exists';
+  await store.put('classes',o.classId,o);const t=D.teachers.find(t=>t._id===o.teacherId);if(t)await store.put('teachers',t._id,{...t,classId:o.classId})})}
+async function clsDel(id){if(D.students.some(s=>s.classId===id))return toast('Move or delete the class students first');if(!confirm('Delete this class?'))return;await store.del('classes',id);await store.load();render()}
+function pAtt(){
+ const cs=myCls();if(!cs.length)return '<div class=card>No classes assigned to you.</div>';
+ if(!cs.find(c=>c._id===P.c))P.c=cs[0]._id;P.d=P.d||today();
+ const st=D.students.filter(s=>s.classId===P.c).sort((a,b)=>a.studentId.localeCompare(b.studentId)),ex={};
+ D.attendance.filter(a=>a.classId===P.c&&a.date===P.d).forEach(a=>ex[a.studentId]=a.status);
+ return `<div class=card><div class=row><div><label>Class</label><select onchange="P.c=this.value;render()">${opts(cs.map(c=>[c._id,c.className]),P.c)}</select></div><div><label>Date</label><input type=date max="${today()}" value="${P.d}" onchange="P.d=this.value||today();render()"></div><button class="btn g" onclick="document.querySelectorAll('.rp').forEach(r=>r.checked=true)">Mark All Present</button></div>
+ ${Object.keys(ex).length?'<p style="color:var(--m);font-size:13px">Attendance already recorded for this date. Saving will update it (no duplicates).</p>':''}</div>
+ <div class=card><table><tr><th>Student ID</th><th>Student Name</th><th>Status</th></tr>${st.map(s=>`<tr><td>${esc(s.studentId)}</td><td>${esc(s.name)}</td><td><label class=rd><input type=radio class=rp name="r_${esc(s._id)}" value=Present ${(ex[s._id]||'Present')==='Present'?'checked':''}> Present</label><label class=rd><input type=radio name="r_${esc(s._id)}" value=Absent ${ex[s._id]==='Absent'?'checked':''}> Absent</label></td></tr>`).join('')||'<tr><td colspan=3>No students in this class</td></tr>'}</table><br><button class=btn onclick="saveAtt()">Save Attendance</button></div>`}
+async function saveAtt(){
+ if(!ids().includes(P.c))return toast('Not allowed for this class');
+ for(const s of D.students.filter(s=>s.classId===P.c)){const v=document.querySelector(`input[name="r_${s._id}"]:checked`).value,id=`${P.c}_${s._id}_${P.d}`;
+  await store.put('attendance',id,{attendanceId:id,studentId:s._id,classId:P.c,date:P.d,status:v,markedBy:U.name})}
+ await store.load();toast('Attendance saved to the database');render()}
+function stats(r){const p=r.filter(a=>a.status==='Present').length;return{p,a:r.length-p,t:r.length,pc:pct(p,r.length)}}
+function pRep(){
+ const cs=myCls();if(!cs.length)return '<div class=card>No classes available.</div>';
+ if(!cs.find(c=>c._id===P.rc))P.rc=cs[0]._id;const sl=D.students.filter(s=>s.classId===P.rc);if(!sl.find(s=>s._id===P.rs))P.rs='';
+ const r=D.attendance.filter(a=>a.classId===P.rc&&(!P.rs||a.studentId===P.rs)&&(!P.f||a.date>=P.f)&&(!P.to||a.date<=P.to)).sort((a,b)=>b.date.localeCompare(a.date)||a.studentId.localeCompare(b.studentId)),s=stats(r);
+ const nm=id=>(D.students.find(x=>x._id===id)||{}).name||id;
+ return `<div class=card><div class=row><div><label>Class</label><select onchange="P.rc=this.value;render()">${opts(cs.map(c=>[c._id,c.className]),P.rc)}</select></div><div><label>Student</label><select onchange="P.rs=this.value;render()"><option value="">All students</option>${opts(sl.map(x=>[x._id,x.name]),P.rs)}</select></div><div><label>From</label><input type=date value="${P.f||''}" onchange="P.f=this.value;render()"></div><div><label>To</label><input type=date value="${P.to||''}" onchange="P.to=this.value;render()"></div></div></div>
+ <div class=row><div class=card style="flex:2"><div class=grid style="margin:0">${[['Working Days',new Set(r.map(a=>a.date)).size],['Records',s.t],['Present',s.p],['Absent',s.a],['Attendance %',s.pc+'%']].map(x=>`<div class=stat><b>${x[1]}</b><span>${x[0]}</span></div>`).join('')}</div><p style="font-size:12px;color:var(--m)">% = Present ÷ Total × 100</p></div><div class=card>${donut(s.p,s.t)}</div></div>
+ <div class=card><table><tr><th>Date</th><th>ID</th><th>Name</th><th>Status</th><th>Marked By</th></tr>${r.map(a=>`<tr><td>${a.date}</td><td>${esc(a.studentId)}</td><td>${esc(nm(a.studentId))}</td><td>${tag(a.status)}</td><td>${esc(a.markedBy)}</td></tr>`).join('')||'<tr><td colspan=5>No records</td></tr>'}</table></div>`}
+function pSv(){
+ const L=myStu();if(!L.length)return '<div class=card>No students available.</div>';
+ const s=L.find(x=>x._id===P.sv)||L[0],r=D.attendance.filter(a=>a.studentId===s._id).sort((a,b)=>b.date.localeCompare(a.date)),k=stats(r);
+ return `<div class=card><label>Select Student</label><select onchange="P.sv=this.value;render()">${opts(L.map(x=>[x._id,x.studentId+' - '+x.name]),s._id)}</select></div>
+ <div class=card><h3>${esc(s.name)} <small style="color:var(--m)">${esc(s.studentId)} · ${esc(cn(s.classId))}</small></h3><div class=grid>${[['Total Working Days',k.t],['Present Days',k.p],['Absent Days',k.a],['Attendance %',k.pc+'%']].map(x=>`<div class=stat><b>${x[1]}</b><span>${x[0]}</span></div>`).join('')}</div><div class=bar><i style="width:${k.pc}%;background:${k.pc<75?'var(--no)':'var(--ok)'}"></i></div><p style="font-size:13px;color:var(--m)">${k.pc<75?'Below the 75% requirement':'Meets the 75% requirement'}</p></div>
+ <div class=card><h3>Attendance History</h3><table><tr><th>Date</th><th>Status</th></tr>${r.map(a=>`<tr><td>${a.date}</td><td>${tag(a.status)}</td></tr>`).join('')||'<tr><td colspan=2>No records</td></tr>'}</table></div>`}
+function pAbout(){return `<div class=card><h3>Cloud Architecture</h3><div class=arch><div>User / Teacher</div>↓<div>Web Application (HTML + JavaScript)</div>↓<div>Cloud Backend (Firebase Authentication)</div>↓<div>Cloud Database (Cloud Firestore)</div>↓<div>Attendance Records</div></div><p>All data is stored centrally in the cloud, not on one computer. Teachers and admins can log in from any device with internet access and always see the same up-to-date records. Mode now: <b>${FB?'Firebase (cloud)':'Demo (browser storage)'}</b>.</p></div>
+ <div class=card><h3>Setup (Firebase)</h3><ol><li>Create a project at console.firebase.google.com.</li><li>Enable <b>Authentication → Email/Password</b> and create Firestore Database.</li><li>Project settings → Web app → copy the config into <code>FIREBASE_CONFIG</code> at the top of this file's script.</li><li>Add users in Authentication, then in Firestore create <code>users/{uid}</code> with name, email, role ("admin"/"teacher") and teacherId for teachers.</li><li>Log in as admin and click "Load sample data" below. Deploy with <code>firebase init hosting</code> then <code>firebase deploy</code>.</li></ol>${FB&&U.role==='admin'?'<button class=btn onclick="seed(false).then(()=>store.load()).then(()=>{toast(\'Sample data loaded\');render()})">Load sample data</button>':''}
+ <h4>Firestore security rules</h4><pre>rules_version='2';
+service cloud.firestore { match /databases/{db}/documents {
+ function role(){return get(/databases/$(db)/documents/users/$(request.auth.uid)).data.role}
+ match /{c}/{d} { allow read: if request.auth!=null;
+  allow write: if request.auth!=null &amp;&amp; (role()=='admin' || (c=='attendance' &amp;&amp; role()=='teacher')); } } }</pre></div>`}
+const PAGES={dash:['Dashboard',pDash],students:['Students',pStu],teachers:['Teachers',pTch],classes:['Classes',pCls],attendance:['Mark Attendance',pAtt],reports:['Reports',pRep],sv:['Student View',pSv],about:['Cloud Architecture',pAbout]};
+const ALLOW={admin:['dash','students','teachers','classes','attendance','reports','sv','about'],teacher:['dash','students','classes','attendance','reports','sv','about']};
+function nav(p){page=p;$('app').querySelector('.side')?.classList.remove('open');render()}
+function render(keep){
+ if(!U){$('app').innerHTML=`<div class=login><div class=card><h2 style="color:var(--b)">☁ Cloud Attendance System</h2><label>Email</label><input id=em><label>Password</label><input id=pw type=password><label>Role</label><select id=rl><option value=admin>Admin</option><option value=teacher>Teacher</option></select><p class=err id=lerr></p><button class=btn style="width:100%" onclick="login()">Login</button></div>${FB?'':`<div class=card style="font-size:13px"><b>Demo credentials</b><br>Admin: admin@college.edu / admin123<br>Teacher: ramesh@college.edu / teacher123<br>Teacher: lakshmi@college.edu / teacher123</div>`}</div>`;return}
+ if(!ALLOW[U.role].includes(page))page='dash';
+ $('app').innerHTML=`<div class=side><h2>☁ Attendance</h2>${ALLOW[U.role].map(p=>`<a class="${p===page?'on':''}" onclick="nav('${p}')">${PAGES[p][0]}</a>`).join('')}</div><div class=top><button class=menu onclick="document.querySelector('.side').classList.toggle('open')">☰</button><b>${PAGES[page][0]}</b><span>${esc(U.name)} (${U.role}) <button class="btn g s" onclick="logout()">Logout</button></span></div><main>${PAGES[page][1]()}</main>`;
+ if(keep){const e=$('sq');e.focus();e.setSelectionRange(99,99)}}
+async function login(){
+ const e=$('em').value.trim(),p=$('pw').value,r=$('rl').value,er=$('lerr');
+ if(!/^\S+@\S+\.\S+$/.test(e))return er.textContent='Enter a valid email';
+ if(p.length<6)return er.textContent='Password must be at least 6 characters';
+ try{let u;
+  if(FB){const c=await auth.signInWithEmailAndPassword(e,p),d=await fdb.collection('users').doc(c.user.uid).get();u=d.exists?d.data():null}
+  else u=D.users.find(x=>x.email===e&&x.pw===p);
+  if(!u||u.role!==r){if(FB)await auth.signOut();return er.textContent='Invalid credentials or role'}
+  U=u;if(!FB)sessionStorage.att_user=JSON.stringify(u);await store.load();page='dash';render()}
+ catch(x){er.textContent='Login failed: '+x.message}}
+async function logout(){if(FB)await auth.signOut();U=null;sessionStorage.removeItem('att_user');render()}
+(async()=>{
+ if(FB){auth.onAuthStateChanged(async f=>{if(f&&!U){const d=await fdb.collection('users').doc(f.uid).get();if(d.exists){U=d.data();await store.load()}}render()})}
+ else{if(!localStorage.att_seeded){await seed(true);localStorage.att_seeded=1}await store.load();U=JSON.parse(sessionStorage.att_user||'null');render()}})();
+</script></body></html>
+
